@@ -1,23 +1,65 @@
 # Qanary
 
-Qanary is a small Go CLI that finds quantum-vulnerable asymmetric cryptography in Go and Solidity source code. It uses only the Go standard library, and its detection logic lives in `internal/scanner` so it can later be compiled to WebAssembly.
+**Find the cryptography that may need protecting before quantum computers arrive.**
 
-## Build and run
+[![License](https://img.shields.io/badge/license-Apache--2.0-f8e231)](./LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.22+-0a0b08)](https://go.dev/)
+
+Qanary is a small, local security tool for reviewing code written in **Go** or **Solidity**. It looks for commonly used public-key cryptography that powerful quantum computers may eventually be able to break.
+
+<p align="center">
+  <img src="./docs/qanary-workflow.svg" alt="Animated diagram showing code being scanned and quantum-risk findings being reported" width="760">
+</p>
+
+## Why it matters
+
+Modern cryptography helps protect:
+
+- account and application signatures
+- encrypted data and network connections
+- cryptocurrency transactions and smart contracts
+- blockchain addresses and key exchanges
+
+Today's public-key systems such as RSA and elliptic-curve cryptography rely on difficult math problems. A sufficiently powerful quantum computer could solve those problems much faster, making private keys, signatures, or recorded encrypted traffic vulnerable.
+
+Qanary does not claim that a quantum computer can break your system today. It helps you **find where a migration to quantum-resistant cryptography may be needed**.
+
+## How to use it
+
+### Try it in your browser
+
+The interactive website scans a code snippet directly in your browser. The code stays on your device and is never uploaded.
 
 ```sh
-go build ./...
-go run . scan <path>
-go run . scan <path> --json
+cd web
+npm install
+npm run dev
 ```
 
-`<path>` may be a file or a directory. Directories named `.git`, `vendor`, and `node_modules` are skipped.
+Then open the local address printed by Vite, usually `http://localhost:5173`.
 
-Example human-readable output:
+### Scan a project from the terminal
+
+```sh
+go install github.com/web3wizzz/qanary@latest
+qanary scan ./my-project
+```
+
+You can scan a file or a directory:
+
+```sh
+qanary scan ./main.go
+qanary scan ./contracts
+```
+
+Qanary skips `.git`, `vendor`, and `node_modules` directories.
+
+## Example result
 
 ```text
 contracts/Vault.sol:42: [high] ECDSA (secp256k1)
-  reason: ecrecover verifies ECDSA signatures on secp256k1, which relies on ...
-  next: There is no drop-in on-chain post-quantum replacement for ECDSA/ecrecover ...
+  reason: ecrecover verifies an ECDSA signature that relies on an elliptic-curve problem
+  next: Plan a protocol-level migration; no drop-in on-chain post-quantum replacement exists
 
 Summary:
   Files scanned: 1
@@ -26,9 +68,52 @@ Summary:
   Files that failed to parse: 0
 ```
 
-For Go, all lines for one algorithm in a file (its import line and every use) are grouped into a single finding. The line list is comma-separated in text output, for example `main.go:5, 12, 19: [high] RSA`.
+Each result includes:
 
-With `--json`, stdout contains the same findings and summary as a JSON object:
+| Result field | What it means |
+| --- | --- |
+| **File and line** | Where the cryptography appears |
+| **Algorithm** | The public-key technology that was found |
+| **Severity** | Current risk level; Qanary currently reports all findings as `high` |
+| **Reason** | Why the code may need attention |
+| **Next step** | A suggested direction for migration planning |
+
+## What Qanary can find
+
+### Go
+
+- RSA
+- ECDSA
+- ECDH
+- Ed25519
+- Elliptic-curve and secp256k1 packages
+- Curve25519
+
+### Solidity
+
+- `ecrecover(...)`
+- `ECDSA.recover(...)`
+- BN254 / alt_bn128 precompile calls at `0x06`, `0x07`, and `0x08`
+
+## Your next step
+
+Qanary is a starting point for a wider migration plan:
+
+1. Confirm that each finding is used in a real security-sensitive flow.
+2. Decide whether the finding protects signatures, key exchange, or encrypted data.
+3. Review standards-based options such as ML-DSA, SLH-DSA, or ML-KEM.
+4. Build a hybrid or staged migration with qualified cryptography and protocol expertise.
+5. Re-test and verify compatibility before deploying.
+
+## JSON output
+
+For scripts and CI pipelines:
+
+```sh
+qanary scan ./my-project --json
+```
+
+The JSON result contains the findings, a summary, and any file errors:
 
 ```json
 {
@@ -53,68 +138,65 @@ With `--json`, stdout contains the same findings and summary as a JSON object:
 }
 ```
 
-Files that cannot be parsed are listed in `summary.failed_to_parse` (and `errors`); in text mode they appear in the summary and as errors on stderr. Scanning continues for the remaining files. `files_scanned` counts supported source files encountered, including files that failed to parse. `findings_by_algorithm` counts reported findings (not source lines).
-
 ### Exit codes
 
 | Code | Meaning |
-| ---- | ------- |
+| --- | --- |
 | `0` | No findings |
 | `1` | One or more findings |
-| `2` | Error (usage, I/O, or parse error) |
+| `2` | Usage, file, or parse error |
 
-A parse/read error takes precedence over findings, so a scan with both exits with `2`.
+## Important limitations
 
-## Website
+Qanary is designed to highlight likely areas of concern, not provide a complete quantum-security audit.
 
-The site in `web/` is built with React, Tailwind CSS, Vite, and TypeScript. Its build script compiles `cmd/wasm` (which wraps `internal/scanner`) to WebAssembly and copies `wasm_exec.js` from the installed Go toolchain.
+- It checks only `.go` and `.sol` files.
+- It uses code patterns rather than understanding every wrapper or indirect call.
+- Solidity support is a lightweight scan, not a full Solidity compiler.
+- Some precompile addresses stored in runtime variables may not be detected.
+- Wrapper libraries may hide cryptography behind custom function names.
+- It does not check every possible risk, such as symmetric-key sizes or protocol design.
+- A clean scan does **not** prove that code is quantum-safe.
+
+## Build and develop
+
+The core scanner is written in Go and can later be compiled to WebAssembly.
+
+```sh
+go build ./...
+go run . scan ./path
+go run . scan ./path --json
+```
+
+Build or run the website:
 
 ```sh
 cd web
 npm install
-npm run build   # compiles WASM, type-checks, and builds web/dist
-npm run dev     # builds WASM and starts the Vite dev server
+npm run build
+npm run dev
 ```
 
-The live demo scans Go and Solidity snippets locally in the browser; code is not uploaded.
+The browser demo runs the same scanner locally through WebAssembly.
 
-## Detection
+## Contributing
 
-### Go
+Contributions are welcome. Good areas include:
 
-Go files are parsed with `go/parser` and inspected with `go/ast`. Qanary reports one finding per algorithm per file, collecting the import line and all selector use lines. It covers imports and uses of:
+- new cryptography patterns
+- cleaner migration guidance
+- Go and Solidity test coverage
+- browser experience improvements
+- documentation and translations
 
-- `crypto/rsa`
-- `crypto/ecdsa`
-- `crypto/ecdh`
-- `crypto/ed25519`
-- `crypto/elliptic`
-- `golang.org/x/crypto/curve25519`
-- `golang.org/x/crypto/secp256k1` and common `secp256k1`/`btcec` packages (`github.com/decred/dcrd/dcrec/secp256k1` variants, `github.com/btcsuite/btcd/btcec` variants)
+Before contributing, run:
 
-Unused and blank (`_`) imports are reported too (their finding has only the import line). Import aliases are resolved.
+```sh
+go test ./...
+cd web
+npm run build
+```
 
-Suggestions reflect the detected use:
+## License
 
-- Signing or verification (`Sign*`, `Verify*`, `Recover*`, etc.): migrate to **ML-DSA or SLH-DSA**.
-- Encryption or key exchange (`Encrypt*`, `Decrypt*`, ECDH, X25519, etc.): migrate to **ML-KEM (hybrid)**.
-- Unclear use (import only, blank import, key generation, or an unclassified call): the suggestion explicitly says the use is unclear and covers both migration paths. If a file has both signing and key-exchange uses, both recommendations are included.
-
-### Solidity
-
-Solidity files are lexed after removing comments and string literals, so occurrences in comments or strings are ignored. Qanary reports:
-
-- `ecrecover(...)`
-- `ECDSA.recover(...)`
-- Calls to the BN254/alt_bn128 precompiles `0x06` (ECADD), `0x07` (ECMUL), and `0x08` (ECPAIRING), including `address(0x06).call/staticcall/delegatecall(...)`, inline-assembly `call`/`staticcall`/`delegatecall` arguments, and named address constants initialized to those precompile addresses.
-
-Suggestions describe protocol-level migration options and explicitly note that no drop-in on-chain post-quantum replacement exists on EVM chains; they do not claim a drop-in replacement is available.
-
-## Limitations
-
-- Only `.go` and `.sol` files are scanned.
-- Solidity is handled with a lightweight lexer, not a full parser. It does not validate Solidity syntax, perform type/alias resolution, or follow imported libraries.
-- Solidity detection covers direct precompile addresses, inline-assembly call arguments, and `address constant`/`address immutable` declarations. Precompile addresses stored in ordinary local variables or computed at runtime are not tracked, and wrapper libraries that hide `ecrecover`/`ECDSA.recover` behind other names are not detected.
-- Go analysis is syntactic. It detects imports/uses of the listed packages and does not track values through wrappers, interfaces, reflection, or build tags. Function-use classification is name-based, so calls whose names do not clearly indicate signing/verification or encryption/key exchange are reported as unclear.
-- The listed packages are flagged because they implement RSA, finite-field/elliptic-curve, or specific curve cryptography. Qanary does not attempt to detect every possible post-quantum concern (such as symmetric key sizes or protocol-level risks), and a clean scan does not prove quantum resistance.
-- Severity is reported as `high` for all findings.
+Released under the [Apache-2.0 License](./LICENSE).

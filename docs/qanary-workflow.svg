@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="170" viewBox="0 0 760 170" role="img" aria-labelledby="title desc">
+  <title id="title">How Qanary works</title>
+  <desc id="desc">An animated diagram showing Go or Solidity code moving through Qanary and producing a quantum-risk report.</desc>
+  <defs>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="760" height="170" rx="12" fill="#0a0b08"/>
+
+  <g font-family="Arial, Helvetica, sans-serif">
+    <g>
+      <rect x="24" y="36" width="180" height="98" rx="8" fill="#11130d" stroke="#434a38"/>
+      <text x="114" y="66" fill="#f5f2e8" font-size="16" font-weight="700" text-anchor="middle">Your code</text>
+      <text x="114" y="94" fill="#c0c2b2" font-size="13" text-anchor="middle">Go or Solidity</text>
+      <rect x="74" y="112" width="80" height="5" rx="2" fill="#2c3125"/>
+    </g>
+
+    <g>
+      <rect x="290" y="36" width="180" height="98" rx="8" fill="#171a12" stroke="#f8e231"/>
+      <circle cx="380" cy="85" r="24" fill="#f8e231"/>
+      <path d="M360 85h40M380 65v40" stroke="#0a0b08" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+      <text x="380" y="126" fill="#f5f2e8" font-size="14" font-weight="700" text-anchor="middle">Qanary scan</text>
+    </g>
+
+    <g>
+      <rect x="556" y="36" width="180" height="98" rx="8" fill="#11130d" stroke="#434a38"/>
+      <text x="646" y="66" fill="#f5f2e8" font-size="16" font-weight="700" text-anchor="middle">Risk report</text>
+      <rect x="588" y="78" width="116" height="20" rx="3" fill="#f8e231"/>
+      <text x="646" y="92" fill="#0a0b08" font-size="11" font-weight="700" text-anchor="middle">HIGH</text>
+      <rect x="588" y="108" width="116" height="6" rx="3" fill="#2c3125"/>
+    </g>
+
+    <path d="M204 85H286" fill="none" stroke="#434a38" stroke-width="3"/>
+    <path d="M470 85H552" fill="none" stroke="#434a38" stroke-width="3"/>
+
+    <circle r="5" fill="#f8e231" filter="url(#glow)">
+      <animateMotion dur="2.8s" repeatCount="indefinite" path="M204 85H286"/>
+    </circle>
+    <circle r="5" fill="#f8e231" filter="url(#glow)">
+      <animateMotion dur="2.8s" begin="1.4s" repeatCount="indefinite" path="M470 85H552"/>
+    </circle>
+  </g>
+</svg>
