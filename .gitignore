@@ -1,0 +1,5 @@
+# Website build output and dependencies
+web/node_modules/
+web/dist/
+web/public/wasm/
+web/*.tsbuildinfo

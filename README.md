@@ -65,6 +65,19 @@ Files that cannot be parsed are listed in `summary.failed_to_parse` (and `errors
 
 A parse/read error takes precedence over findings, so a scan with both exits with `2`.
 
+## Website
+
+The site in `web/` is built with React, Tailwind CSS, Vite, and TypeScript. Its build script compiles `cmd/wasm` (which wraps `internal/scanner`) to WebAssembly and copies `wasm_exec.js` from the installed Go toolchain.
+
+```sh
+cd web
+npm install
+npm run build   # compiles WASM, type-checks, and builds web/dist
+npm run dev     # builds WASM and starts the Vite dev server
+```
+
+The live demo scans Go and Solidity snippets locally in the browser; code is not uploaded.
+
 ## Detection
 
 ### Go
