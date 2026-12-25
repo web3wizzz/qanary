@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/web3wizzz/qanary/internal/scanner"
@@ -18,8 +19,15 @@ type scanError struct {
 	Error string `json:"error"`
 }
 
+type summary struct {
+	FilesScanned        int            `json:"files_scanned"`
+	FindingsByAlgorithm map[string]int `json:"findings_by_algorithm"`
+	FailedToParse       []string       `json:"failed_to_parse"`
+}
+
 type report struct {
 	Findings []scanner.Finding `json:"findings"`
+	Summary  summary           `json:"summary"`
 	Errors   []scanError       `json:"errors"`
 }
 
@@ -97,10 +105,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	} else {
 		for _, f := range rep.Findings {
-			fmt.Fprintf(stdout, "%s:%d: [%s] %s\n", f.File, f.Line, f.Severity, f.Algorithm)
+			fmt.Fprintf(stdout, "%s:%s: [%s] %s\n", f.File, formatLines(f.Lines), f.Severity, f.Algorithm)
 			fmt.Fprintf(stdout, "  reason: %s\n", f.Reason)
 			fmt.Fprintf(stdout, "  next: %s\n", f.SuggestedNextStep)
 		}
+		printSummary(stdout, rep.Summary)
 		for _, e := range rep.Errors {
 			fmt.Fprintf(stderr, "qanary: %s: %s\n", e.Path, e.Error)
 		}
@@ -115,10 +124,44 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func formatLines(lines []int) string {
+	parts := make([]string, len(lines))
+	for i, line := range lines {
+		parts[i] = strconv.Itoa(line)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func printSummary(w io.Writer, s summary) {
+	fmt.Fprintln(w, "Summary:")
+	fmt.Fprintf(w, "  Files scanned: %d\n", s.FilesScanned)
+	fmt.Fprintln(w, "  Findings by algorithm:")
+	if len(s.FindingsByAlgorithm) == 0 {
+		fmt.Fprintln(w, "    (none)")
+	} else {
+		algorithms := make([]string, 0, len(s.FindingsByAlgorithm))
+		for algorithm := range s.FindingsByAlgorithm {
+			algorithms = append(algorithms, algorithm)
+		}
+		sort.Strings(algorithms)
+		for _, algorithm := range algorithms {
+			fmt.Fprintf(w, "    %s: %d\n", algorithm, s.FindingsByAlgorithm[algorithm])
+		}
+	}
+	fmt.Fprintf(w, "  Files that failed to parse: %d\n", len(s.FailedToParse))
+	for _, path := range s.FailedToParse {
+		fmt.Fprintf(w, "    %s\n", path)
+	}
+}
+
 func scanPath(root string) (report, error) {
 	rep := report{
 		Findings: make([]scanner.Finding, 0),
 		Errors:   make([]scanError, 0),
+		Summary: summary{
+			FindingsByAlgorithm: make(map[string]int),
+			FailedToParse:       make([]string, 0),
+		},
 	}
 	info, err := os.Stat(root)
 	if err != nil {
@@ -129,6 +172,7 @@ func scanPath(root string) (report, error) {
 		if !scanner.SupportedFile(path) {
 			return
 		}
+		rep.Summary.FilesScanned++
 		data, err := os.ReadFile(path)
 		if err != nil {
 			rep.Errors = append(rep.Errors, scanError{Path: path, Error: err.Error()})
@@ -137,6 +181,7 @@ func scanPath(root string) (report, error) {
 		findings, err := scanner.Scan(path, data)
 		if err != nil {
 			rep.Errors = append(rep.Errors, scanError{Path: path, Error: err.Error()})
+			rep.Summary.FailedToParse = append(rep.Summary.FailedToParse, path)
 			return
 		}
 		rep.Findings = append(rep.Findings, findings...)
@@ -175,16 +220,27 @@ func scanPath(root string) (report, error) {
 		if a.File != b.File {
 			return a.File < b.File
 		}
-		if a.Line != b.Line {
-			return a.Line < b.Line
+		al, bl := 0, 0
+		if len(a.Lines) > 0 {
+			al = a.Lines[0]
+		}
+		if len(b.Lines) > 0 {
+			bl = b.Lines[0]
+		}
+		if al != bl {
+			return al < bl
 		}
 		return a.Algorithm < b.Algorithm
 	})
+	for _, f := range rep.Findings {
+		rep.Summary.FindingsByAlgorithm[f.Algorithm]++
+	}
 	sort.Slice(rep.Errors, func(i, j int) bool {
 		if rep.Errors[i].Path != rep.Errors[j].Path {
 			return rep.Errors[i].Path < rep.Errors[j].Path
 		}
 		return rep.Errors[i].Error < rep.Errors[j].Error
 	})
+	sort.Strings(rep.Summary.FailedToParse)
 	return rep, nil
 }

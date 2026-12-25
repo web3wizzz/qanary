@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestScanGoVulnerable(t *testing.T) {
+func TestScanGoGroupedByAlgorithm(t *testing.T) {
 	src := `package main
 
 import (
@@ -20,6 +20,7 @@ import (
 
 func main() {
 	_ = rsa.SignPSS
+	_ = rsa.VerifyPSS
 	_ = ecdsa.SignASN1
 	_ = ed25519.Sign
 	_ = ecdh.X25519
@@ -32,48 +33,156 @@ func main() {
 	if err != nil {
 		t.Fatalf("Scan returned error: %v", err)
 	}
-	wantAlgorithms := []string{"RSA", "ECDSA", "Ed25519", "ECDH", "Elliptic Curve (crypto/elliptic)", "Curve25519 (X25519)", "secp256k1"}
-	for _, want := range wantAlgorithms {
-		if !hasAlgorithm(findings, want) {
-			t.Errorf("missing finding for %q; got %+v", want, findings)
-		}
+	if len(findings) != 7 {
+		t.Fatalf("expected 7 grouped algorithm findings, got %d: %+v", len(findings), findings)
 	}
-	for _, f := range findings {
-		if f.File != "vuln.go" || f.Line <= 0 || f.Algorithm == "" || f.Severity == "" || f.Reason == "" || f.SuggestedNextStep == "" {
+	wantLines := map[string][]int{
+		"RSA":                              {4, 14, 15},
+		"ECDSA":                            {5, 16},
+		"Ed25519":                          {6, 17},
+		"ECDH":                             {7, 18},
+		"Elliptic Curve (crypto/elliptic)": {8, 19},
+		"Curve25519 (X25519)":              {9, 20},
+		"secp256k1":                        {10, 21},
+	}
+	for algorithm, want := range wantLines {
+		f := firstAlgorithm(findings, algorithm)
+		if f == nil {
+			t.Errorf("missing finding for %q; got %+v", algorithm, findings)
+			continue
+		}
+		if !sameLines(f.Lines, want) {
+			t.Errorf("%s lines = %v, want %v", algorithm, f.Lines, want)
+		}
+		if f.File != "vuln.go" || f.Severity == "" || f.Reason == "" || f.SuggestedNextStep == "" {
 			t.Errorf("incomplete finding: %+v", f)
 		}
 	}
-	// Suggestions must fit the use.
-	rsaSign := firstAlgorithm(findings, "RSA", "sign")
-	if rsaSign == nil || !strings.Contains(rsaSign.SuggestedNextStep, "signature") {
-		t.Errorf("RSA signature suggestion should mention signatures: %+v", rsaSign)
+}
+
+func TestScanGoSuggestionsMatchUse(t *testing.T) {
+	mixed := `package p
+
+import "crypto/rsa"
+
+var _ = rsa.SignPSS
+var _ = rsa.EncryptOAEP
+`
+	findings, err := Scan("mixed.go", []byte(mixed))
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
 	}
-	ecdh := firstAlgorithm(findings, "ECDH", "")
-	if ecdh == nil || !strings.Contains(ecdh.SuggestedNextStep, "key exchange") {
-		t.Errorf("ECDH suggestion should mention key exchange: %+v", ecdh)
+	if len(findings) != 1 {
+		t.Fatalf("expected one grouped RSA finding, got %+v", findings)
 	}
-	curve := firstAlgorithm(findings, "Curve25519 (X25519)", "")
-	if curve == nil || !strings.Contains(curve.SuggestedNextStep, "key exchange") {
-		t.Errorf("Curve25519 suggestion should mention key exchange: %+v", curve)
+	s := findings[0].SuggestedNextStep
+	for _, want := range []string{"ML-DSA", "SLH-DSA", "ML-KEM", "hybrid"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("mixed RSA suggestion missing %q: %s", want, s)
+		}
+	}
+
+	blank := `package p
+
+import (
+	_ "crypto/rsa"
+	_ "crypto/ecdsa"
+)
+`
+	findings, err = Scan("blank.go", []byte(blank))
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
+	}
+	if len(findings) != 2 {
+		t.Fatalf("expected blank imports to be reported as 2 findings, got %+v", findings)
+	}
+	for _, f := range findings {
+		if !strings.Contains(strings.ToLower(f.SuggestedNextStep), "unclear") {
+			t.Errorf("blank import suggestion should say use is unclear: %+v", f)
+		}
+	}
+
+	ecdsa := `package p
+
+import "crypto/ecdsa"
+
+var _ = ecdsa.SignASN1
+`
+	findings, err = Scan("ecdsa.go", []byte(ecdsa))
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].SuggestedNextStep, "ML-DSA") ||
+		!strings.Contains(findings[0].SuggestedNextStep, "SLH-DSA") {
+		t.Errorf("ECDSA signature suggestion should suggest ML-DSA or SLH-DSA: %+v", findings)
+	}
+
+	ecdh := `package p
+
+import (
+	"crypto/ecdh"
+	"golang.org/x/crypto/curve25519"
+)
+
+var _ = ecdh.X25519
+var _ = curve25519.X25519
+`
+	findings, err = Scan("ecdh.go", []byte(ecdh))
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
+	}
+	if len(findings) != 2 {
+		t.Fatalf("expected ECDH and Curve25519 findings, got %+v", findings)
+	}
+	for _, f := range findings {
+		if !strings.Contains(f.SuggestedNextStep, "ML-KEM") || !strings.Contains(f.SuggestedNextStep, "hybrid") {
+			t.Errorf("key-exchange suggestion should mention ML-KEM (hybrid): %+v", f)
+		}
+		if strings.Contains(f.SuggestedNextStep, "ML-DSA") {
+			t.Errorf("key-exchange suggestion should not suggest ML-DSA: %+v", f)
+		}
+	}
+
+	elliptic := `package p
+
+import "crypto/elliptic"
+
+var _ = elliptic.P256
+`
+	findings, err = Scan("elliptic.go", []byte(elliptic))
+	if err != nil {
+		t.Fatalf("Scan returned error: %v", err)
+	}
+	if len(findings) != 1 || !strings.Contains(strings.ToLower(findings[0].SuggestedNextStep), "unclear") {
+		t.Errorf("unclear elliptic use should say so: %+v", findings)
 	}
 }
 
-func TestScanGoAliasedAndBlankImports(t *testing.T) {
+func TestScanGoAliasedImports(t *testing.T) {
 	src := `package p
 
 import (
 	r "crypto/rsa"
-	_ "crypto/ecdsa"
+	_ "crypto/ed25519"
 )
 
 var _ = r.SignPKCS1v15
+var _ = r.VerifyPKCS1v15
 `
 	findings, err := Scan("alias.go", []byte(src))
 	if err != nil {
 		t.Fatalf("Scan returned error: %v", err)
 	}
-	if !hasAlgorithm(findings, "RSA") || !hasAlgorithm(findings, "ECDSA") {
-		t.Fatalf("expected RSA and ECDSA findings, got %+v", findings)
+	if len(findings) != 2 {
+		t.Fatalf("expected RSA and Ed25519 findings, got %+v", findings)
+	}
+	rsa := firstAlgorithm(findings, "RSA")
+	if rsa == nil || !sameLines(rsa.Lines, []int{4, 8, 9}) {
+		t.Errorf("unexpected RSA grouped finding: %+v", rsa)
+	}
+	ed := firstAlgorithm(findings, "Ed25519")
+	if ed == nil || !sameLines(ed.Lines, []int{5}) {
+		t.Errorf("unexpected Ed25519 blank import finding: %+v", ed)
 	}
 }
 
@@ -163,7 +272,7 @@ contract Vulnerable {
 	}
 	var ecdsaCount, bn254Count int
 	for _, f := range findings {
-		if f.File != "Vulnerable.sol" || f.Line <= 0 || f.Severity == "" || f.Reason == "" || f.SuggestedNextStep == "" {
+		if f.File != "Vulnerable.sol" || len(f.Lines) != 1 || f.Lines[0] <= 0 || f.Severity == "" || f.Reason == "" || f.SuggestedNextStep == "" {
 			t.Errorf("incomplete finding: %+v", f)
 		}
 		switch f.Algorithm {
@@ -227,22 +336,13 @@ func TestScanUnsupportedExtension(t *testing.T) {
 }
 
 func hasAlgorithm(findings []Finding, algorithm string) bool {
-	for _, f := range findings {
-		if f.Algorithm == algorithm {
-			return true
-		}
-	}
-	return false
+	return firstAlgorithm(findings, algorithm) != nil
 }
 
-func firstAlgorithm(findings []Finding, algorithm, suggestionContains string) *Finding {
+func firstAlgorithm(findings []Finding, algorithm string) *Finding {
 	for i := range findings {
-		f := &findings[i]
-		if f.Algorithm != algorithm {
-			continue
-		}
-		if suggestionContains == "" || strings.Contains(f.SuggestedNextStep, suggestionContains) {
-			return f
+		if findings[i].Algorithm == algorithm {
+			return &findings[i]
 		}
 	}
 	return nil

@@ -18,27 +18,42 @@ Example human-readable output:
 contracts/Vault.sol:42: [high] ECDSA (secp256k1)
   reason: ecrecover verifies ECDSA signatures on secp256k1, which relies on ...
   next: There is no drop-in on-chain post-quantum replacement for ECDSA/ecrecover ...
+
+Summary:
+  Files scanned: 1
+  Findings by algorithm:
+    ECDSA (secp256k1): 1
+  Files that failed to parse: 0
 ```
 
-With `--json`, stdout contains a JSON object:
+For Go, all lines for one algorithm in a file (its import line and every use) are grouped into a single finding. The line list is comma-separated in text output, for example `main.go:5, 12, 19: [high] RSA`.
+
+With `--json`, stdout contains the same findings and summary as a JSON object:
 
 ```json
 {
   "findings": [
     {
       "file": "main.go",
-      "line": 5,
+      "lines": [5, 12, 19],
       "algorithm": "RSA",
       "severity": "high",
       "reason": "...",
       "suggested_next_step": "..."
     }
   ],
+  "summary": {
+    "files_scanned": 1,
+    "findings_by_algorithm": {
+      "RSA": 1
+    },
+    "failed_to_parse": []
+  },
   "errors": []
 }
 ```
 
-Files that cannot be parsed are listed in `errors` (or printed to stderr in text mode); scanning continues for the remaining files.
+Files that cannot be parsed are listed in `summary.failed_to_parse` (and `errors`); in text mode they appear in the summary and as errors on stderr. Scanning continues for the remaining files. `files_scanned` counts supported source files encountered, including files that failed to parse. `findings_by_algorithm` counts reported findings (not source lines).
 
 ### Exit codes
 
@@ -54,7 +69,7 @@ A parse/read error takes precedence over findings, so a scan with both exits wit
 
 ### Go
 
-Go files are parsed with `go/parser` and inspected with `go/ast`. Qanary reports imports and selector uses of:
+Go files are parsed with `go/parser` and inspected with `go/ast`. Qanary reports one finding per algorithm per file, collecting the import line and all selector use lines. It covers imports and uses of:
 
 - `crypto/rsa`
 - `crypto/ecdsa`
@@ -64,7 +79,13 @@ Go files are parsed with `go/parser` and inspected with `go/ast`. Qanary reports
 - `golang.org/x/crypto/curve25519`
 - `golang.org/x/crypto/secp256k1` and common `secp256k1`/`btcec` packages (`github.com/decred/dcrd/dcrec/secp256k1` variants, `github.com/btcsuite/btcd/btcec` variants)
 
-Import aliases are resolved. Suggestions are tailored to the detected use where possible: signature operations point to ML-DSA/SLH-DSA (or hybrids), key-exchange operations point to ML-KEM (or hybrids), and RSA encryption/key transport points to ML-KEM with an AEAD.
+Unused and blank (`_`) imports are reported too (their finding has only the import line). Import aliases are resolved.
+
+Suggestions reflect the detected use:
+
+- Signing or verification (`Sign*`, `Verify*`, `Recover*`, etc.): migrate to **ML-DSA or SLH-DSA**.
+- Encryption or key exchange (`Encrypt*`, `Decrypt*`, ECDH, X25519, etc.): migrate to **ML-KEM (hybrid)**.
+- Unclear use (import only, blank import, key generation, or an unclassified call): the suggestion explicitly says the use is unclear and covers both migration paths. If a file has both signing and key-exchange uses, both recommendations are included.
 
 ### Solidity
 
@@ -81,6 +102,6 @@ Suggestions describe protocol-level migration options and explicitly note that n
 - Only `.go` and `.sol` files are scanned.
 - Solidity is handled with a lightweight lexer, not a full parser. It does not validate Solidity syntax, perform type/alias resolution, or follow imported libraries.
 - Solidity detection covers direct precompile addresses, inline-assembly call arguments, and `address constant`/`address immutable` declarations. Precompile addresses stored in ordinary local variables or computed at runtime are not tracked, and wrapper libraries that hide `ecrecover`/`ECDSA.recover` behind other names are not detected.
-- Go analysis is syntactic. It detects imports/uses of the listed packages and does not track values through wrappers, interfaces, reflection, or build tags.
+- Go analysis is syntactic. It detects imports/uses of the listed packages and does not track values through wrappers, interfaces, reflection, or build tags. Function-use classification is name-based, so calls whose names do not clearly indicate signing/verification or encryption/key exchange are reported as unclear.
 - The listed packages are flagged because they implement RSA, finite-field/elliptic-curve, or specific curve cryptography. Qanary does not attempt to detect every possible post-quantum concern (such as symmetric key sizes or protocol-level risks), and a clean scan does not prove quantum resistance.
 - Severity is reported as `high` for all findings.

@@ -12,10 +12,12 @@ import (
 // SeverityHigh marks asymmetric cryptography broken by Shor's algorithm.
 const SeverityHigh = "high"
 
-// Finding is a single quantum-vulnerable cryptographic usage.
+// Finding is a single quantum-vulnerable cryptographic usage. Lines lists every
+// source line where the algorithm is imported or used (for Go, all occurrences
+// of one algorithm in a file are grouped into one finding).
 type Finding struct {
 	File              string `json:"file"`
-	Line              int    `json:"line"`
+	Lines             []int  `json:"lines"`
 	Algorithm         string `json:"algorithm"`
 	Severity          string `json:"severity"`
 	Reason            string `json:"reason"`
@@ -55,16 +57,35 @@ func Scan(filename string, src []byte) ([]Finding, error) {
 	return dedupeFindings(findings), nil
 }
 
+func firstLine(f Finding) int {
+	if len(f.Lines) == 0 {
+		return 0
+	}
+	return f.Lines[0]
+}
+
 func sortFindings(findings []Finding) {
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
 		}
-		if findings[i].Line != findings[j].Line {
-			return findings[i].Line < findings[j].Line
+		if firstLine(findings[i]) != firstLine(findings[j]) {
+			return firstLine(findings[i]) < firstLine(findings[j])
 		}
 		return findings[i].Algorithm < findings[j].Algorithm
 	})
+}
+
+func sameLines(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func dedupeFindings(findings []Finding) []Finding {
@@ -74,25 +95,10 @@ func dedupeFindings(findings []Finding) []Finding {
 	out := findings[:1]
 	for _, f := range findings[1:] {
 		prev := out[len(out)-1]
-		if prev.File == f.File && prev.Line == f.Line && prev.Algorithm == f.Algorithm {
+		if prev.File == f.File && prev.Algorithm == f.Algorithm && sameLines(prev.Lines, f.Lines) {
 			continue
 		}
 		out = append(out, f)
 	}
 	return out
-}
-
-func suggestionForUse(use string) string {
-	switch use {
-	case "signature":
-		return "Plan a migration to a post-quantum signature scheme such as ML-DSA (FIPS 204) or SLH-DSA (FIPS 205), or a hybrid scheme, and validate interoperability and key/identifier formats before rollout."
-	case "key_exchange":
-		return "Plan a migration to a post-quantum key exchange such as ML-KEM (FIPS 203), or a hybrid key-exchange construction, and validate interoperability and protocol transcript formats before rollout."
-	case "encryption":
-		return "Plan a migration from RSA encryption/key transport to a post-quantum KEM such as ML-KEM (FIPS 203) paired with an AEAD, or a hybrid construction, and validate interoperability before rollout."
-	case "ecc":
-		return "Determine whether this elliptic-curve dependency is used for signatures or key exchange, then plan migration to a post-quantum signature scheme such as ML-DSA (or a hybrid) or a post-quantum KEM such as ML-KEM (or a hybrid) respectively."
-	default:
-		return "Inventory this dependency and plan a migration to post-quantum cryptography (ML-KEM for key exchange, ML-DSA or SLH-DSA for signatures), including hybrid options where appropriate."
-	}
 }

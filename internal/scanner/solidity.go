@@ -37,7 +37,7 @@ func scanSolidity(filename string, src []byte) ([]Finding, error) {
 	addFinding := func(line int, algorithm, reason, suggestion string) {
 		findings = append(findings, Finding{
 			File:              filename,
-			Line:              line,
+			Lines:             []int{line},
 			Algorithm:         algorithm,
 			Severity:          SeverityHigh,
 			Reason:            reason,
