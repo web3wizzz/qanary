@@ -258,7 +258,7 @@ export function DemoSection() {
 
   return (
     <section id="demo" aria-labelledby="demo-title" className="border-b border-line py-16 sm:py-20">
-      <div className="mx-auto max-w-[1440px] px-5 sm:px-8">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
         <Reveal>
           <SectionHeading index="01" kicker="Demo" id="demo-title" title="Scan a snippet." />
         </Reveal>

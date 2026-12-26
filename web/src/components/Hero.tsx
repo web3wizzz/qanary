@@ -81,8 +81,8 @@ export function Hero() {
               </div>
               <div className="hazard-stripe h-2" />
               <div className="border-t border-line bg-ink/60 px-4 py-4 font-mono text-xs leading-6">
-                <p className="text-bone">
-                  <span className="text-canary">$ </span>
+                <p className="flex items-center text-bone">
+                  <span className="mr-1.5 text-canary">$</span>
                   <span className="hero-cmd">qanary scan ./src</span>
                   <span className="hero-cursor" />
                 </p>
