@@ -34,27 +34,76 @@ func SupportedFile(filename string) bool {
 	}
 }
 
+// ScanResult is the result of scanning one source file. IgnoredFindings counts
+// findings suppressed by qanary:ignore comments.
+type ScanResult struct {
+	Findings        []Finding
+	IgnoredFindings int
+}
+
 // Scan scans one source file from bytes. filename is used for language
 // selection and for populating Finding.File. A returned error indicates that the
 // file could not be parsed; partial findings are discarded.
 func Scan(filename string, src []byte) ([]Finding, error) {
+	result, err := ScanFile(filename, src)
+	if err != nil {
+		return nil, err
+	}
+	return result.Findings, nil
+}
+
+// ScanFile scans one source file and also reports how many findings were
+// suppressed by qanary:ignore comments.
+func ScanFile(filename string, src []byte) (ScanResult, error) {
 	var (
-		findings []Finding
-		err      error
+		findings    []Finding
+		ignoreLines map[int]bool
+		err         error
 	)
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".go":
-		findings, err = scanGo(filename, src)
+		findings, ignoreLines, err = scanGo(filename, src)
 	case ".sol":
-		findings, err = scanSolidity(filename, src)
+		findings, ignoreLines, err = scanSolidity(filename, src)
 	default:
-		return nil, nil
+		return ScanResult{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", filename, err)
+		return ScanResult{}, fmt.Errorf("%s: %w", filename, err)
 	}
 	sortFindings(findings)
-	return dedupeFindings(findings), nil
+	findings = dedupeFindings(findings)
+	findings, ignored := filterIgnoredFindings(findings, ignoreLines)
+	sortFindings(findings)
+	return ScanResult{Findings: findings, IgnoredFindings: ignored}, nil
+}
+
+func filterIgnoredFindings(findings []Finding, ignoreLines map[int]bool) ([]Finding, int) {
+	if len(ignoreLines) == 0 {
+		return findings, 0
+	}
+	kept := make([]Finding, 0, len(findings))
+	ignored := 0
+	for _, f := range findings {
+		if len(f.Lines) == 0 {
+			kept = append(kept, f)
+			continue
+		}
+		remaining := make([]int, 0, len(f.Lines))
+		for _, line := range f.Lines {
+			if ignoreLines[line] {
+				continue
+			}
+			remaining = append(remaining, line)
+		}
+		if len(remaining) == 0 {
+			ignored++
+			continue
+		}
+		f.Lines = remaining
+		kept = append(kept, f)
+	}
+	return kept, ignored
 }
 
 func firstLine(f Finding) int {

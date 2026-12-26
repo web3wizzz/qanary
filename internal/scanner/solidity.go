@@ -28,7 +28,7 @@ type solPrecompile struct {
 	line   int
 }
 
-func scanSolidity(filename string, src []byte) ([]Finding, error) {
+func scanSolidity(filename string, src []byte) ([]Finding, map[int]bool, error) {
 	tokens := lexSolidity(src)
 	findings := make([]Finding, 0)
 	consts := collectPrecompileConsts(tokens)
@@ -133,7 +133,87 @@ func scanSolidity(filename string, src []byte) ([]Finding, error) {
 		addFinding(ref.line, "BN254 (alt_bn128)", precompileReason(ref.number), solidityPrecompileSuggestion)
 	}
 
-	return findings, nil
+	return findings, solidityIgnoreLines(src), nil
+}
+
+func solidityIgnoreLines(src []byte) map[int]bool {
+	lines := make(map[int]bool)
+	line := 1
+	for i := 0; i < len(src); {
+		c := src[i]
+		if c == '\n' {
+			line++
+			i++
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote := c
+			i++
+			for i < len(src) {
+				if src[i] == '\\' && i+1 < len(src) {
+					if src[i+1] == '\n' {
+						line++
+					}
+					i += 2
+					continue
+				}
+				if src[i] == '\n' {
+					line++
+				}
+				if src[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(src) && src[i+1] == '/' {
+			start := i
+			startLine := line
+			i += 2
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			end := i
+			if strings.Contains(string(src[start:end]), "qanary:ignore") {
+				if commentIsStandalone(src, start, end) {
+					lines[startLine+1] = true
+				} else {
+					lines[startLine] = true
+				}
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(src) && src[i+1] == '*' {
+			start := i
+			startLine := line
+			i += 2
+			for i < len(src) {
+				if src[i] == '\n' {
+					line++
+				}
+				if src[i] == '*' && i+1 < len(src) && src[i+1] == '/' {
+					i += 2
+					break
+				}
+				i++
+			}
+			end := i
+			if strings.Contains(string(src[start:end]), "qanary:ignore") {
+				if commentIsStandalone(src, start, end) {
+					lines[line+1] = true
+				} else {
+					for l := startLine; l <= line; l++ {
+						lines[l] = true
+					}
+				}
+			}
+			continue
+		}
+		i++
+	}
+	return lines
 }
 
 func precompileReason(num int) string {

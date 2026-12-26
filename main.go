@@ -21,7 +21,9 @@ type scanError struct {
 
 type summary struct {
 	FilesScanned        int            `json:"files_scanned"`
+	IgnoredFiles        int            `json:"ignored_files"`
 	FindingsByAlgorithm map[string]int `json:"findings_by_algorithm"`
+	IgnoredFindings     int            `json:"ignored_findings"`
 	FailedToParse       []string       `json:"failed_to_parse"`
 }
 
@@ -135,6 +137,7 @@ func formatLines(lines []int) string {
 func printSummary(w io.Writer, s summary) {
 	fmt.Fprintln(w, "Summary:")
 	fmt.Fprintf(w, "  Files scanned: %d\n", s.FilesScanned)
+	fmt.Fprintf(w, "  Ignored files: %d\n", s.IgnoredFiles)
 	fmt.Fprintln(w, "  Findings by algorithm:")
 	if len(s.FindingsByAlgorithm) == 0 {
 		fmt.Fprintln(w, "    (none)")
@@ -148,6 +151,7 @@ func printSummary(w io.Writer, s summary) {
 			fmt.Fprintf(w, "    %s: %d\n", algorithm, s.FindingsByAlgorithm[algorithm])
 		}
 	}
+	fmt.Fprintf(w, "  Ignored findings: %d\n", s.IgnoredFindings)
 	fmt.Fprintf(w, "  Files that failed to parse: %d\n", len(s.FailedToParse))
 	for _, path := range s.FailedToParse {
 		fmt.Fprintf(w, "    %s\n", path)
@@ -168,8 +172,29 @@ func scanPath(root string) (report, error) {
 		return rep, err
 	}
 
+	scanRoot := root
+	if !info.IsDir() {
+		scanRoot = filepath.Dir(root)
+	}
+	ignore, err := loadIgnoreFile(scanRoot)
+	if err != nil {
+		return rep, err
+	}
+
+	isIgnoredPath := func(path string) bool {
+		rel, err := filepath.Rel(scanRoot, path)
+		if err != nil {
+			rel = path
+		}
+		return ignore.ignored(rel, false)
+	}
+
 	addFile := func(path string) {
 		if !scanner.SupportedFile(path) {
+			return
+		}
+		if isIgnoredPath(path) {
+			rep.Summary.IgnoredFiles++
 			return
 		}
 		rep.Summary.FilesScanned++
@@ -178,13 +203,14 @@ func scanPath(root string) (report, error) {
 			rep.Errors = append(rep.Errors, scanError{Path: path, Error: err.Error()})
 			return
 		}
-		findings, err := scanner.Scan(path, data)
+		result, err := scanner.ScanFile(path, data)
 		if err != nil {
 			rep.Errors = append(rep.Errors, scanError{Path: path, Error: err.Error()})
 			rep.Summary.FailedToParse = append(rep.Summary.FailedToParse, path)
 			return
 		}
-		rep.Findings = append(rep.Findings, findings...)
+		rep.Findings = append(rep.Findings, result.Findings...)
+		rep.Summary.IgnoredFindings += result.IgnoredFindings
 	}
 
 	if !info.IsDir() {

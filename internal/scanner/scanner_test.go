@@ -213,6 +213,92 @@ func main() {
 	}
 }
 
+func TestScanGoIgnoreComments(t *testing.T) {
+	src := `package p
+
+import (
+	"crypto/rsa" // qanary:ignore
+	// qanary:ignore
+	"crypto/ecdsa"
+	"crypto/ed25519"
+)
+
+func f() {
+	// qanary:ignore
+	_ = ecdsa.SignASN1
+	_ = ed25519.Sign
+}
+`
+	result, err := ScanFile("ignore.go", []byte(src))
+	if err != nil {
+		t.Fatalf("ScanFile returned error: %v", err)
+	}
+	if result.IgnoredFindings != 2 {
+		t.Errorf("IgnoredFindings = %d, want 2", result.IgnoredFindings)
+	}
+	if len(result.Findings) != 1 {
+		t.Fatalf("expected only the Ed25519 finding, got %+v", result.Findings)
+	}
+	ed := firstAlgorithm(result.Findings, "Ed25519")
+	if ed == nil || !sameLines(ed.Lines, []int{7, 13}) {
+		t.Errorf("unexpected Ed25519 finding: %+v", result.Findings)
+	}
+}
+
+func TestScanGoGroupedFindingStaysWithUnignoredLine(t *testing.T) {
+	src := `package p
+
+import "crypto/rsa"
+
+var _ = rsa.SignPSS // qanary:ignore
+var _ = rsa.VerifyPSS
+`
+	result, err := ScanFile("grouped.go", []byte(src))
+	if err != nil {
+		t.Fatalf("ScanFile returned error: %v", err)
+	}
+	if result.IgnoredFindings != 0 {
+		t.Errorf("IgnoredFindings = %d, want 0", result.IgnoredFindings)
+	}
+	if len(result.Findings) != 1 {
+		t.Fatalf("expected the grouped RSA finding to stay, got %+v", result.Findings)
+	}
+	if !sameLines(result.Findings[0].Lines, []int{3, 6}) {
+		t.Errorf("RSA lines = %v, want [3 6]", result.Findings[0].Lines)
+	}
+
+	fullyIgnored := `package p
+
+import "crypto/rsa" // qanary:ignore
+
+// qanary:ignore
+var _ = rsa.SignPSS
+`
+	result, err = ScanFile("ignored.go", []byte(fullyIgnored))
+	if err != nil {
+		t.Fatalf("ScanFile returned error: %v", err)
+	}
+	if len(result.Findings) != 0 || result.IgnoredFindings != 1 {
+		t.Errorf("expected one ignored finding and none reported, got %+v", result)
+	}
+}
+
+func TestScanGoIgnoreMarkerInStringDoesNotCount(t *testing.T) {
+	src := `package p
+
+import "crypto/rsa"
+
+var marker = "// qanary:ignore"; var _ = rsa.SignPSS
+`
+	result, err := ScanFile("string.go", []byte(src))
+	if err != nil {
+		t.Fatalf("ScanFile returned error: %v", err)
+	}
+	if len(result.Findings) != 1 || result.IgnoredFindings != 0 {
+		t.Errorf("string marker should not ignore the finding: %+v", result)
+	}
+}
+
 func TestScanGoParseError(t *testing.T) {
 	_, err := Scan("broken.go", []byte("package main\nfunc broken("))
 	if err == nil {
@@ -325,6 +411,34 @@ contract Safe {
 	}
 	if len(findings) != 0 {
 		t.Fatalf("expected no findings, got %+v", findings)
+	}
+}
+
+func TestScanSolidityIgnoreComments(t *testing.T) {
+	src := `contract C {
+    function above() public pure returns (address) {
+        // qanary:ignore
+        return ecrecover(bytes32(0), 0, bytes32(0), bytes32(0));
+    }
+
+    function sameLine() public pure returns (address) {
+        return ecrecover(bytes32(0), 0, bytes32(0), bytes32(0)); /* qanary:ignore */
+    }
+
+    function inString() public pure returns (address) {
+        string memory marker = "// qanary:ignore"; return ecrecover(bytes32(0), 0, bytes32(0), bytes32(0));
+    }
+}
+`
+	result, err := ScanFile("Ignore.sol", []byte(src))
+	if err != nil {
+		t.Fatalf("ScanFile returned error: %v", err)
+	}
+	if result.IgnoredFindings != 2 {
+		t.Errorf("IgnoredFindings = %d, want 2", result.IgnoredFindings)
+	}
+	if len(result.Findings) != 1 || !sameLines(result.Findings[0].Lines, []int{12}) {
+		t.Errorf("expected only the unignored ecrecover on line 12, got %+v", result.Findings)
 	}
 }
 

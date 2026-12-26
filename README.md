@@ -54,6 +54,33 @@ qanary scan ./contracts
 
 Qanary skips `.git`, `vendor`, and `node_modules` directories.
 
+### Ignore findings and files
+
+To ignore a finding, add a `qanary:ignore` comment on the same line or the line above the code in Go or Solidity:
+
+```go
+// qanary:ignore
+var _ = rsa.SignPSS
+```
+
+```solidity
+return ecrecover(h, v, r, s); // qanary:ignore
+```
+
+The marker must be in an actual comment; `qanary:ignore` inside a string literal does not count. When Qanary groups multiple lines into one finding (for Go algorithms), the finding is ignored only when every line in the group is ignored. If any line is not ignored, the finding stays and reports the remaining lines.
+
+To ignore files or directories, add a `.qanaryignore` file at the scan root. It uses path patterns similar to `.gitignore`, including `*`, `**`, trailing `/` for directories, `#` comments, and `!` negation:
+
+```text
+# generated code
+generated/
+**/mock_*.go
+*.sol
+!contracts/Keep.sol
+```
+
+Ignored findings and ignored files are counted in both text and JSON output.
+
 ### Use it in GitHub Actions
 
 Add the Qanary action to a workflow. It builds the scanner from the action's own source and scans the caller's repository:
@@ -95,8 +122,10 @@ contracts/Vault.sol:42: [high] ECDSA (secp256k1)
 
 Summary:
   Files scanned: 1
+  Ignored files: 0
   Findings by algorithm:
     ECDSA (secp256k1): 1
+  Ignored findings: 0
   Files that failed to parse: 0
 ```
 
@@ -161,9 +190,11 @@ The JSON result contains the findings, a summary, and any file errors:
   ],
   "summary": {
     "files_scanned": 1,
+    "ignored_files": 0,
     "findings_by_algorithm": {
       "RSA": 1
     },
+    "ignored_findings": 0,
     "failed_to_parse": []
   },
   "errors": []

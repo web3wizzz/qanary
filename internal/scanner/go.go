@@ -81,11 +81,11 @@ type goGroup struct {
 	uses  map[string]bool
 }
 
-func scanGo(filename string, src []byte) ([]Finding, error) {
+func scanGo(filename string, src []byte) ([]Finding, map[int]bool, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var (
@@ -131,7 +131,7 @@ func scanGo(filename string, src []byte) ([]Finding, error) {
 		}
 	}
 	if len(groups) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -176,7 +176,57 @@ func scanGo(filename string, src []byte) ([]Finding, error) {
 			SuggestedNextStep: goSuggestion(g.uses),
 		})
 	}
-	return findings, nil
+	return findings, goIgnoreLines(src, file, fset), nil
+}
+
+func goIgnoreLines(src []byte, file *ast.File, fset *token.FileSet) map[int]bool {
+	lines := make(map[int]bool)
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if !strings.Contains(comment.Text, "qanary:ignore") {
+				continue
+			}
+			start := fset.Position(comment.Pos())
+			end := fset.Position(comment.End())
+			if commentIsStandalone(src, start.Offset, end.Offset) {
+				lines[end.Line+1] = true
+				continue
+			}
+			for line := start.Line; line <= end.Line; line++ {
+				lines[line] = true
+			}
+		}
+	}
+	return lines
+}
+
+func commentIsStandalone(src []byte, start, end int) bool {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(src) {
+		end = len(src)
+	}
+	for i := start - 1; i >= 0 && src[i] != '\n'; i-- {
+		if !isSpaceByte(src[i]) {
+			return false
+		}
+	}
+	for i := end; i < len(src) && src[i] != '\n'; i++ {
+		if !isSpaceByte(src[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isSpaceByte(c byte) bool {
+	switch c {
+	case ' ', '\t', '\r', '\f', '\v':
+		return true
+	default:
+		return false
+	}
 }
 
 func defaultGoPackageName(importPath string) string {
