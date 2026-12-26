@@ -1,0 +1,58 @@
+name: Test Qanary Action
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    name: Test composite action
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Scan safe fixture
+        uses: ./
+        with:
+          path: .github/fixtures/safe
+
+      - name: Scan vulnerable fixture (expected to fail)
+        id: vulnerable
+        continue-on-error: true
+        uses: ./
+        with:
+          path: .github/fixtures/vulnerable
+          fail-on-findings: "true"
+
+      - name: Verify vulnerable fixture failed
+        if: steps.vulnerable.outcome != 'failure'
+        shell: bash
+        run: |
+          echo "Expected the vulnerable fixture scan to fail." >&2
+          exit 1
+
+      - name: Scan vulnerable fixture without failing on findings
+        uses: ./
+        with:
+          path: .github/fixtures/vulnerable
+          fail-on-findings: "false"
+
+      - name: Scan missing path (expected to fail)
+        id: scan_error
+        continue-on-error: true
+        uses: ./
+        with:
+          path: .github/fixtures/does-not-exist
+          fail-on-findings: "false"
+
+      - name: Verify scan error failed
+        if: steps.scan_error.outcome != 'failure'
+        shell: bash
+        run: |
+          echo "Expected the scan error to fail even with fail-on-findings set to false." >&2
+          exit 1

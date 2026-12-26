@@ -54,6 +54,38 @@ qanary scan ./contracts
 
 Qanary skips `.git`, `vendor`, and `node_modules` directories.
 
+### Use it in GitHub Actions
+
+Add the Qanary action to a workflow. It builds the scanner from the action's own source and scans the caller's repository:
+
+```yaml
+name: Qanary
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: web3wizzz/qanary@v0.2.0
+        with:
+          path: "."
+          fail-on-findings: "true"
+```
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `path` | `.` | File or directory to scan, relative to the caller's workspace |
+| `fail-on-findings` | `true` | Fail the step when findings are reported. Set to `false` to report findings without failing. |
+
+Scan errors (exit code `2`) always fail the step, regardless of `fail-on-findings`.
+
 ## Example result
 
 ```text

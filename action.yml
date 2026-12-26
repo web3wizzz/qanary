@@ -1,0 +1,76 @@
+name: Qanary Scan
+description: Build the Qanary scanner from this action's source and scan a repository for quantum-vulnerable cryptography.
+
+inputs:
+  path:
+    description: File or directory to scan, relative to the caller's workspace.
+    required: false
+    default: "."
+  fail-on-findings:
+    description: Fail the step when the scan reports findings (exit code 1). Scan errors (exit code 2) always fail.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
+    - name: Build Qanary
+      shell: bash
+      env:
+        QANARY_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        bin="${RUNNER_TEMP}/qanary"
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then
+          bin="${bin}.exe"
+        fi
+        (
+          cd "$QANARY_ACTION_PATH"
+          go build -o "$bin" .
+        )
+
+    - name: Scan repository
+      shell: bash
+      env:
+        QANARY_PATH: ${{ inputs.path }}
+        QANARY_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+      run: |
+        set -euo pipefail
+        bin="${RUNNER_TEMP}/qanary"
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then
+          bin="${bin}.exe"
+        fi
+
+        set +e
+        "$bin" scan "$QANARY_PATH"
+        status=$?
+        set -e
+
+        case "$status" in
+          0)
+            exit 0
+            ;;
+          1)
+            case "${QANARY_FAIL_ON_FINDINGS:-true}" in
+              true|TRUE|True)
+                exit 1
+                ;;
+              false|FALSE|False)
+                exit 0
+                ;;
+              *)
+                echo "qanary: invalid fail-on-findings value: ${QANARY_FAIL_ON_FINDINGS}" >&2
+                exit 2
+                ;;
+            esac
+            ;;
+          *)
+            exit "$status"
+            ;;
+        esac
